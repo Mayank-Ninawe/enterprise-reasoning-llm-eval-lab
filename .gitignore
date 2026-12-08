@@ -1,0 +1,61 @@
+
+# Python environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Caches
+.cache/
+**/.cache/
+
+# Generated model files
+artifacts/models/
+artifacts/checkpoints/
+artifacts/logs/
+artifacts/runs/
+artifacts/indexes/
+artifacts/traces/
+artifacts/predictions/
+
+# Temporary document uploads
+data/raw/
+data/interim/
+data/uploads/
+
+# Editor and operating system
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test and coverage
+.coverage
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+
+# Build outputs
+build/
+dist/
