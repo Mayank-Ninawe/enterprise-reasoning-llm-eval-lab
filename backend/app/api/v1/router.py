@@ -1,0 +1,10 @@
+from fastapi import APIRouter
+
+from .endpoints import cases, documents, health, overview, policies
+
+router = APIRouter()
+router.include_router(health.router)
+router.include_router(cases.router)
+router.include_router(documents.router)
+router.include_router(policies.router)
+router.include_router(overview.router)

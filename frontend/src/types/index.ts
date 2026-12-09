@@ -7,6 +7,9 @@ export type ReasoningStageKey =
   | "decision";
 
 export type CaseStatus =
+  | "draft"
+  | "submitted"
+  | "awaiting_analysis"
   | "Approved (Sample)"
   | "Needs Review"
   | "In Progress"

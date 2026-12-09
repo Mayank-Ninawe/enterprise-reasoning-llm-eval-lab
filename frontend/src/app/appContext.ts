@@ -7,6 +7,9 @@ import type {
   ToastTone,
   WorkspaceSettings,
 } from "../types";
+import type { ApiCase, ApiOverview, ApiPolicy } from "../services/api/types";
+
+export type AppDataMode = "demo" | "api";
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   workspaceName: "Northstar Labs",
@@ -20,6 +23,13 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
 };
 
 export interface AppContextValue {
+  dataMode: AppDataMode;
+  apiCases: ApiCase[];
+  apiPolicies: ApiPolicy[];
+  apiOverview: ApiOverview | null;
+  apiLoading: boolean;
+  apiError: string | null;
+  refreshApiData: () => Promise<void>;
   cases: CaseRecord[];
   addDemoCase: (newCase: CaseRecord) => void;
   policies: PolicyRecord[];

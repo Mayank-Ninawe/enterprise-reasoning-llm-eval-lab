@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion } from "motion/react";
 import {
@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Calculator,
   CheckCircle2,
+  Download,
   FileText,
   Scale,
   ShieldAlert,
@@ -19,11 +20,15 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { Tabs } from "../components/ui/Tabs";
 import { formatCurrency } from "../data/demoCases";
+import { getCase } from "../services/api/cases";
+import { downloadDocument } from "../services/api/documents";
+import { getErrorMessage } from "../services/api/errors";
+import type { ApiCase } from "../services/api/types";
 import "./pages.css";
 
 type CaseTab = "overview" | "documents" | "trace" | "decision";
 
-export function CaseDetailPage() {
+function DemoCaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
   const navigate = useNavigate();
   const { cases, notify } = useAppContext();
@@ -404,6 +409,167 @@ export function CaseDetailPage() {
           ))}
         </Card>
       )}
+    </motion.div>
+  );
+}
+
+export function CaseDetailPage() {
+  const { caseId = "" } = useParams<{ caseId: string }>();
+  const { dataMode } = useAppContext();
+  return dataMode === "api" ? <ApiCaseDetail key={caseId} caseId={caseId} /> : <DemoCaseDetailPage />;
+}
+
+function ApiCaseDetail({ caseId }: { caseId: string }) {
+  const navigate = useNavigate();
+  const [record, setRecord] = useState<ApiCase | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getCase(caseId, controller.signal)
+      .then(setRecord)
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(cause));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [caseId, retryToken]);
+
+  const retry = () => {
+    setLoading(true);
+    setError(null);
+    setRetryToken((current) => current + 1);
+  };
+
+  const handleDownload = async (documentId: string, filename: string) => {
+    setDownloadingId(documentId);
+    setDownloadError(null);
+    try {
+      await downloadDocument(documentId, filename);
+    } catch (cause) {
+      setDownloadError(getErrorMessage(cause));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  if (loading) return <div role="status" className="rt-page-desc">Loading persisted case…</div>;
+  if (error || !record) {
+    return (
+      <Card>
+        <EmptyState
+          icon={FileText}
+          title={error ? "Case could not be loaded" : "Case not found"}
+          description={error ?? "No persisted case matched this identifier."}
+          action={
+            <div className="rt-row">
+              {error && <Button variant="secondary" onClick={retry}>Retry</Button>}
+              <Button variant="primary" onClick={() => navigate("/cases")}>
+                <ArrowLeft size={16} /> Back to Cases
+              </Button>
+            </div>
+          }
+        />
+      </Card>
+    );
+  }
+
+  const documentCount = record.documents.length;
+  return (
+    <motion.div
+      className="rt-stack-lg"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+    >
+      <section className="rt-page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => navigate("/cases")} style={{ marginBottom: "8px", paddingLeft: 0 }}>
+            <ArrowLeft size={15} /> Back to Cases
+          </Button>
+          <div className="rt-row" style={{ flexWrap: "wrap" }}>
+            <h1 className="rt-page-title" style={{ margin: 0 }}>{record.claim.merchant}</h1>
+            <span className="rt-mono" style={{ fontSize: "var(--rt-text-sm)", color: "var(--rt-text-muted)" }}>
+              {record.case_number}
+            </span>
+            <StatusBadge status={record.status} />
+            <Badge tone="info">PERSISTED CASE</Badge>
+          </div>
+          <p className="rt-page-desc" style={{ marginTop: "6px" }}>{record.title}</p>
+        </div>
+      </section>
+
+      <Card className="rt-summary-strip">
+        <div><div className="rt-kicker">CLAIM AMOUNT</div><div className="rt-tabular" style={{ marginTop: "4px", fontWeight: 700 }}>{formatCurrency(Number(record.claim.amount), record.claim.currency as "INR" | "USD" | "EUR")}</div></div>
+        <div><div className="rt-kicker">CATEGORY</div><div style={{ marginTop: "4px", fontWeight: 600 }}>{record.claim.category}</div></div>
+        <div><div className="rt-kicker">EXPENSE DATE</div><div style={{ marginTop: "4px", fontWeight: 600 }}>{record.claim.expense_date}</div></div>
+        <div><div className="rt-kicker">REQUESTER</div><div style={{ marginTop: "4px", fontWeight: 600 }}>{record.claim.requester_name}</div></div>
+      </Card>
+
+      <div className="rt-two-col">
+        <Card className="rt-stack-md">
+          <div className="rt-row-between">
+            <h2 style={{ margin: 0, fontSize: "var(--rt-text-card)" }}>Supporting documents</h2>
+            <Badge tone="neutral">{documentCount} stored</Badge>
+          </div>
+          {documentCount === 0 ? (
+            <p className="rt-page-desc">No documents are attached to this case.</p>
+          ) : record.documents.map((document) => (
+            <div key={document.id} className="rt-row-between rt-card">
+              <div>
+                <strong>{document.safe_display_filename}</strong>
+                <div className="rt-page-desc" style={{ marginTop: "4px" }}>
+                  {document.category} · {Math.ceil(document.file_size_bytes / 1024)} KB · {document.malware_scan_status.replaceAll("_", " ")}
+                </div>
+              </div>
+              <Badge tone={document.malware_scan_status === "not_scanned" ? "warning" : "neutral"}>
+                {document.malware_scan_status.replaceAll("_", " ")}
+              </Badge>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={downloadingId === document.id}
+                aria-label={`Download ${document.safe_display_filename}`}
+                onClick={() => void handleDownload(document.id, document.safe_display_filename)}
+              >
+                <Download size={15} />
+                {downloadingId === document.id ? "Downloading…" : "Download"}
+              </Button>
+            </div>
+          ))}
+          {downloadError && <p role="alert" className="rt-field-error">{downloadError}</p>}
+        </Card>
+        <Card className="rt-stack-sm">
+          <div className="rt-row-between">
+            <h2 style={{ margin: 0, fontSize: "var(--rt-text-card)" }}>Activity</h2>
+            <Badge tone="neutral">{record.events.length} events</Badge>
+          </div>
+          {record.events.length === 0 ? (
+            <p className="rt-page-desc">No audit events have been recorded.</p>
+          ) : record.events.map((event, index) => (
+            <div key={`${event.event_type}-${event.created_at}-${index}`} className="rt-row-between rt-card">
+              <strong>{event.event_type.replaceAll(".", " ")}</strong>
+              <span className="rt-page-desc">{new Date(event.created_at).toLocaleString()}</span>
+            </div>
+          ))}
+        </Card>
+      </div>
+
+      <Card className="rt-stack-sm">
+        <div className="rt-row-between">
+          <h2 style={{ margin: 0, fontSize: "var(--rt-text-card)" }}>Reasoning and decision</h2>
+          <Badge tone="neutral">Not available</Badge>
+        </div>
+        <p className="rt-page-desc" style={{ margin: 0 }}>
+          This phase stores claims and evidence only. No OCR, policy retrieval, model reasoning, or reimbursement decision has run.
+        </p>
+      </Card>
     </motion.div>
   );
 }

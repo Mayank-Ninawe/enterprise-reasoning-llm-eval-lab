@@ -34,6 +34,8 @@ artifacts/runs/
 artifacts/indexes/
 artifacts/traces/
 artifacts/predictions/
+artifacts/backups/
+artifacts/restore-test/
 
 # Temporary document uploads
 data/raw/

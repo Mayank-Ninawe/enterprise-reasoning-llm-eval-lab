@@ -8,10 +8,12 @@ import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Modal } from "../components/ui/Modal";
 import { SearchInput } from "../components/ui/SearchInput";
+import { createPolicy, createPolicyVersion, updatePolicy } from "../services/api/policies";
+import { getErrorMessage } from "../services/api/errors";
 import type { PolicyRecord } from "../types";
 import "./pages.css";
 
-export function PoliciesPage() {
+function DemoPoliciesPage() {
   const { policies, addDemoPolicy, notify } = useAppContext();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
@@ -331,6 +333,206 @@ export function PoliciesPage() {
               Create Local Demo Policy
             </Button>
           </div>
+        </div>
+      </Modal>
+    </motion.div>
+  );
+}
+
+export function PoliciesPage() {
+  const { dataMode } = useAppContext();
+  return dataMode === "api" ? <ApiPoliciesWorkspace /> : <DemoPoliciesPage />;
+}
+
+function ApiPoliciesWorkspace() {
+  const { apiPolicies, apiLoading, apiError, refreshApiData } = useAppContext();
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [versionOpen, setVersionOpen] = useState(false);
+  const [policyName, setPolicyName] = useState("");
+  const [policyCategory, setPolicyCategory] = useState("Travel & Accommodation");
+  const [policySummary, setPolicySummary] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [versionSummary, setVersionSummary] = useState("");
+  const [versionEffectiveFrom, setVersionEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [editName, setEditName] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const filtered = apiPolicies.filter((policy) =>
+    `${policy.name} ${policy.category} ${policy.status}`.toLowerCase().includes(search.trim().toLowerCase())
+  );
+  const activePolicy =
+    filtered.find((policy) => policy.id === selectedId) ?? filtered[0] ?? null;
+  const currentVersion = activePolicy?.versions.find(
+    (version) => version.id === activePolicy.current_version_id
+  ) ?? null;
+
+  const runAction = async (action: () => Promise<void>) => {
+    setSaving(true);
+    setActionError(null);
+    try {
+      await action();
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreate = () => runAction(async () => {
+    const policy = await createPolicy({
+      name: policyName.trim(),
+      category: policyCategory,
+      summary: policySummary.trim(),
+      effective_from: effectiveFrom,
+      rules: [],
+    });
+    setSelectedId(policy.id);
+    setEditName(policy.name);
+    setEditCategory(policy.category);
+    setPolicyName("");
+    setPolicySummary("");
+    setCreateOpen(false);
+    await refreshApiData();
+  });
+
+  const handleSaveMetadata = () => {
+    if (!activePolicy) return;
+    void runAction(async () => {
+      const updated = await updatePolicy(activePolicy.id, {
+        name: editName.trim() || activePolicy.name,
+        category: editCategory.trim() || activePolicy.category,
+      });
+      setSelectedId(updated.id);
+      await refreshApiData();
+    });
+  };
+
+  const handleStatus = (status: "published" | "archived") => {
+    if (!activePolicy) return;
+    void runAction(async () => {
+      await updatePolicy(activePolicy.id, { status });
+      await refreshApiData();
+    });
+  };
+
+  const handleCreateVersion = () => {
+    if (!activePolicy) return;
+    void runAction(async () => {
+      await createPolicyVersion(activePolicy.id, {
+        summary: versionSummary.trim(),
+        effective_from: versionEffectiveFrom,
+        rules: [],
+      });
+      setVersionSummary("");
+      setVersionOpen(false);
+      await refreshApiData();
+    });
+  };
+
+  return (
+    <motion.div className="rt-stack-lg" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <section className="rt-page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <div className="rt-eyebrow"><span className="rt-eyebrow-line" aria-hidden="true" />GOVERNANCE & RULES</div>
+          <div className="rt-row" style={{ flexWrap: "wrap" }}>
+            <h1 className="rt-page-title">Policy Library</h1>
+            <Badge tone="info">LIVE POLICY RECORDS</Badge>
+          </div>
+          <p className="rt-page-desc">Workspace policies and immutable version history. Rules are stored, not executed.</p>
+        </div>
+        <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={16} /> Add Policy</Button>
+      </section>
+
+      {apiError && <div role="alert" className="rt-card rt-row-between"><span>{apiError}</span><Button size="sm" variant="secondary" onClick={() => void refreshApiData()}>Retry</Button></div>}
+      {actionError && <div role="alert" className="rt-card" style={{ color: "var(--rt-error-text)" }}>{actionError}</div>}
+      {apiLoading && <div role="status" className="rt-page-desc">Loading policy records…</div>}
+
+      <div className="rt-two-col">
+        <Card className="rt-stack-md">
+          <SearchInput value={search} onChange={setSearch} placeholder="Search policies…" ariaLabel="Search policies" />
+          {filtered.length === 0 ? (
+            <EmptyState icon={FileCheck2} title="No persisted policies" description={search ? "No policies match this search." : "Create a policy record to begin versioned policy management."} />
+          ) : filtered.map((policy) => (
+            <button
+              key={policy.id}
+              type="button"
+              className={`rt-card rt-card-interactive ${activePolicy?.id === policy.id ? "rt-card-selected" : ""}`}
+              style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+              onClick={() => {
+                setSelectedId(policy.id);
+                setEditName(policy.name);
+                setEditCategory(policy.category);
+              }}
+            >
+              <div className="rt-row-between"><strong>{policy.name}</strong><Badge tone={policy.status === "published" ? "success" : policy.status === "archived" ? "neutral" : "info"}>{policy.status}</Badge></div>
+              <div className="rt-page-desc" style={{ marginTop: "5px" }}>{policy.category} · {policy.versions.length} version{policy.versions.length === 1 ? "" : "s"}</div>
+            </button>
+          ))}
+        </Card>
+
+        {activePolicy && (
+          <Card className="rt-stack-md">
+            <div className="rt-row-between" style={{ flexWrap: "wrap" }}>
+              <div><span className="rt-kicker">{activePolicy.category}</span><h2 style={{ margin: "6px 0" }}>{activePolicy.name}</h2></div>
+              <div className="rt-row">
+                {activePolicy.status === "draft" && <Button size="sm" variant="secondary" disabled={saving} onClick={() => handleStatus("published")}>Publish</Button>}
+                {activePolicy.status !== "archived" && <Button size="sm" variant="secondary" disabled={saving} onClick={() => handleStatus("archived")}>Archive</Button>}
+                {activePolicy.status === "published" && <Button size="sm" variant="primary" onClick={() => setVersionOpen(true)}>New Version</Button>}
+              </div>
+            </div>
+
+            {activePolicy.status === "draft" && (
+              <div className="rt-form-grid">
+                <div className="rt-field"><label className="rt-label" htmlFor="api-policy-name">Draft name</label><input id="api-policy-name" className="rt-input" value={editName || activePolicy.name} onChange={(event) => setEditName(event.target.value)} /></div>
+                <div className="rt-field"><label className="rt-label" htmlFor="api-policy-category">Draft category</label><input id="api-policy-category" className="rt-input" value={editCategory || activePolicy.category} onChange={(event) => setEditCategory(event.target.value)} /></div>
+                <div><Button size="sm" variant="secondary" disabled={saving} onClick={handleSaveMetadata}>Save draft metadata</Button></div>
+              </div>
+            )}
+
+            <div className="rt-stack-sm">
+              <div className="rt-row"><ShieldCheck size={17} color="var(--rt-green-700)" /><strong>Current version {currentVersion ? `v${currentVersion.version_number}` : "unavailable"}</strong></div>
+              {currentVersion?.rules.length ? currentVersion.rules.map((rule) => (
+                <div key={rule.id} className="rt-card">
+                  <div className="rt-row-between"><strong>{rule.title}</strong><Badge tone="neutral">{rule.rule_type}</Badge></div>
+                  <p className="rt-page-desc">{rule.description}</p>
+                  <div className="rt-page-desc">{JSON.stringify(rule.rule_configuration)}</div>
+                </div>
+              )) : <p className="rt-page-desc">This version has no structured rules.</p>}
+            </div>
+
+            <div className="rt-stack-xs">
+              <div className="rt-row"><History size={16} color="var(--rt-text-muted)" /><strong>Version history</strong></div>
+              {activePolicy.versions.map((version) => (
+                <div key={version.id} className="rt-card rt-row-between">
+                  <span><strong>v{version.version_number}</strong> · {version.effective_from} · {version.summary}</span>
+                  <Badge tone={version.status === "published" ? "success" : "neutral"}>{version.status}</Badge>
+                </div>
+              ))}
+            </div>
+            <p className="rt-page-desc" style={{ margin: 0 }}>Policy rules are stored as validated data. They have not been applied to any case by a reasoning engine.</p>
+          </Card>
+        )}
+      </div>
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create policy" subtitle="Creates a persisted draft and its first version.">
+        <div className="rt-stack-md">
+          <div className="rt-field"><label className="rt-label" htmlFor="api-policy-create-name">Policy name</label><input id="api-policy-create-name" className="rt-input" value={policyName} onChange={(event) => setPolicyName(event.target.value)} /></div>
+          <div className="rt-field"><label className="rt-label" htmlFor="api-policy-create-category">Category</label><input id="api-policy-create-category" className="rt-input" value={policyCategory} onChange={(event) => setPolicyCategory(event.target.value)} /></div>
+          <div className="rt-field"><label className="rt-label" htmlFor="api-policy-create-summary">Version summary</label><textarea id="api-policy-create-summary" className="rt-textarea" value={policySummary} onChange={(event) => setPolicySummary(event.target.value)} /></div>
+          <div className="rt-field"><label className="rt-label" htmlFor="api-policy-create-date">Effective from</label><input id="api-policy-create-date" type="date" className="rt-input" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></div>
+          <div className="rt-row-between"><Button variant="secondary" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" disabled={saving || !policyName.trim() || !policySummary.trim()} onClick={() => void handleCreate()}>Create draft</Button></div>
+        </div>
+      </Modal>
+
+      <Modal open={versionOpen} onClose={() => setVersionOpen(false)} title="Create policy version" subtitle="Published versions remain unchanged.">
+        <div className="rt-stack-md">
+          <div className="rt-field"><label className="rt-label" htmlFor="api-policy-version-summary">Version summary</label><textarea id="api-policy-version-summary" className="rt-textarea" value={versionSummary} onChange={(event) => setVersionSummary(event.target.value)} /></div>
+          <div className="rt-field"><label className="rt-label" htmlFor="api-policy-version-date">Effective from</label><input id="api-policy-version-date" type="date" className="rt-input" value={versionEffectiveFrom} onChange={(event) => setVersionEffectiveFrom(event.target.value)} /></div>
+          <div className="rt-row-between"><Button variant="secondary" onClick={() => setVersionOpen(false)}>Cancel</Button><Button variant="primary" disabled={saving || !versionSummary.trim()} onClick={handleCreateVersion}>Create version</Button></div>
         </div>
       </Modal>
     </motion.div>

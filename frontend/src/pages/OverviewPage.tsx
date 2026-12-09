@@ -31,7 +31,7 @@ import "./pages.css";
 
 type StatusFilter = "All" | CaseStatus;
 
-export function OverviewPage() {
+function DemoOverviewPage() {
   const navigate = useNavigate();
   const { cases, settings, notify } = useAppContext();
 
@@ -483,6 +483,124 @@ export function OverviewPage() {
           </p>
         </Card>
       )}
+    </motion.div>
+  );
+}
+
+export function OverviewPage() {
+  const { dataMode } = useAppContext();
+  return dataMode === "api" ? <ApiOverviewDashboard /> : <DemoOverviewPage />;
+}
+
+function ApiOverviewDashboard() {
+  const navigate = useNavigate();
+  const {
+    apiCases,
+    apiOverview,
+    apiLoading,
+    apiError,
+    refreshApiData,
+  } = useAppContext();
+
+  return (
+    <motion.div
+      className="rt-stack-lg"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22 }}
+    >
+      <section className="rt-page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <div className="rt-eyebrow">
+            <span className="rt-eyebrow-line" aria-hidden="true" />
+            WORKSPACE OPERATIONS
+          </div>
+          <div className="rt-row" style={{ flexWrap: "wrap" }}>
+            <h1 className="rt-page-title">Workspace overview</h1>
+            <Badge tone="info">LIVE API DATA</Badge>
+          </div>
+          <p className="rt-page-desc">Persisted cases, documents, and policy records.</p>
+        </div>
+        <Button variant="primary" onClick={() => navigate("/analysis/new")}>
+          <Plus size={16} aria-hidden="true" /> New Analysis
+        </Button>
+      </section>
+
+      {apiError && (
+        <div role="alert" className="rt-card rt-row-between" style={{ borderColor: "var(--rt-error-border)" }}>
+          <span>{apiError}</span>
+          <Button size="sm" variant="secondary" onClick={() => void refreshApiData()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {apiLoading && <div role="status" className="rt-page-desc">Loading workspace data…</div>}
+
+      {apiOverview && (
+        <section className="rt-metrics-grid" aria-label="Persisted workspace counts">
+          {[
+            { label: "Cases", value: apiOverview.total_cases, detail: `${apiOverview.draft_cases} drafts` },
+            { label: "Documents", value: apiOverview.total_documents, detail: "Stored attachments" },
+            { label: "Policies", value: apiOverview.total_policies, detail: "Versioned records" },
+          ].map((metric) => (
+            <Card key={metric.label} className="rt-metric-card">
+              <div className="rt-metric-top"><span>{metric.label}</span></div>
+              <div className="rt-metric-value rt-tabular">{metric.value}</div>
+              <div className="rt-metric-foot"><span>{metric.detail}</span><Badge tone="info">API</Badge></div>
+            </Card>
+          ))}
+          <Card className="rt-metric-card">
+            <div className="rt-metric-top"><span>Reasoning quality</span></div>
+            <div className="rt-metric-value rt-tabular">Unavailable</div>
+            <div className="rt-metric-foot"><span>No reasoning engine has run</span><Badge tone="neutral">Not measured</Badge></div>
+          </Card>
+        </section>
+      )}
+
+      <Card padded={false} style={{ overflow: "hidden" }}>
+        <div className="rt-panel-head">
+          <div>
+            <span className="rt-kicker">CASE MANAGEMENT</span>
+            <h2>Recent cases</h2>
+            <p>Persisted submissions from this workspace.</p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => navigate("/cases")}>
+            View all cases <ArrowRight size={15} />
+          </Button>
+        </div>
+        {apiCases.length === 0 && !apiLoading && !apiError ? (
+          <EmptyState
+            icon={Files}
+            title="No persisted cases yet"
+            description="Create a case to begin building this workspace record."
+            action={<Button variant="primary" onClick={() => navigate("/analysis/new")}>New Analysis</Button>}
+          />
+        ) : (
+          <div className="rt-stack-xs" style={{ padding: "0 20px 20px" }}>
+            {apiCases.slice(0, 6).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="rt-card rt-row-between"
+                style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+                onClick={() => navigate(`/cases/${item.id}`)}
+              >
+                <span>
+                  <strong>{item.claim.merchant}</strong>
+                  <span className="rt-page-desc" style={{ display: "block", marginTop: "3px" }}>
+                    {item.case_number} · {item.claim.category} · {item.created_at.slice(0, 10)}
+                  </span>
+                </span>
+                <span className="rt-row">
+                  <strong>{formatCurrency(Number(item.claim.amount), item.claim.currency as "INR" | "USD" | "EUR")}</strong>
+                  <StatusBadge status={item.status} />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Card>
     </motion.div>
   );
 }

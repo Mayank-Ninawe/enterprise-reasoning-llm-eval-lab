@@ -17,6 +17,9 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { buildDemoCaseFromWizard, formatCurrency } from "../data/demoCases";
+import { createCase, submitCase } from "../services/api/cases";
+import { getErrorMessage } from "../services/api/errors";
+import { uploadCaseDocument } from "../services/api/documents";
 import type { ClaimDetails, DocumentCategory, DocumentRecord } from "../types";
 import "./pages.css";
 
@@ -64,13 +67,17 @@ function detectFileType(name: string): DocumentRecord["fileType"] {
 
 export function NewAnalysisPage() {
   const navigate = useNavigate();
-  const { addDemoCase, settings, notify } = useAppContext();
+  const { addDemoCase, settings, notify, dataMode, refreshApiData } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [dragging, setDragging] = useState(false);
   const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([]);
   const [fileError, setFileError] = useState("");
+  const [apiCaseId, setApiCaseId] = useState<string | null>(null);
+  const [apiUploadStates, setApiUploadStates] = useState<Record<string, "uploading" | "uploaded" | "failed">>({});
+  const [apiActionError, setApiActionError] = useState<string | null>(null);
+  const [apiBusy, setApiBusy] = useState(false);
 
   const [claim, setClaim] = useState<ClaimDetails>({
     title: "",
@@ -132,6 +139,10 @@ export function NewAnalysisPage() {
   };
 
   const removeFile = (id: string) => {
+    if (dataMode === "api" && apiUploadStates[id] === "uploaded") {
+      notify("This file is already attached to the draft case.", "warning");
+      return;
+    }
     setStagedFiles((prev) => prev.filter((item) => item.id !== id));
     notify("File removed.", "info");
   };
@@ -190,6 +201,90 @@ export function NewAnalysisPage() {
     navigate(`/cases/${caseId}`);
   };
 
+  const handleCreateDraftAndUpload = async () => {
+    if (stagedFiles.length === 0) {
+      setStep(1);
+      setFileError("Select at least one supporting document before creating the case.");
+      return;
+    }
+    if (!validateClaimForm()) {
+      setStep(2);
+      return;
+    }
+
+    setApiBusy(true);
+    setApiActionError(null);
+    try {
+      let caseId = apiCaseId;
+      if (!caseId) {
+        const created = await createCase({
+          title: claim.title.trim(),
+          requester_name: claim.requester.trim(),
+          merchant: claim.merchant.trim(),
+          category: claim.category,
+          amount: Number(amountInput).toFixed(2),
+          currency: claim.currency,
+          expense_date: claim.expenseDate,
+          description: claim.description?.trim() || undefined,
+        });
+        caseId = created.id;
+        setApiCaseId(caseId);
+      }
+
+      let hasFailures = false;
+      for (const staged of stagedFiles) {
+        if (apiUploadStates[staged.id] === "uploaded") continue;
+        setApiUploadStates((current) => ({ ...current, [staged.id]: "uploading" }));
+        const category =
+          staged.category === "Invoice / Receipt"
+            ? "invoice_receipt"
+            : staged.category === "Expense Claim"
+              ? "expense_claim"
+              : staged.category === "Supporting Spreadsheet"
+                ? "supporting_spreadsheet"
+                : "other";
+        try {
+          await uploadCaseDocument(caseId, staged.file, category);
+          setApiUploadStates((current) => ({ ...current, [staged.id]: "uploaded" }));
+        } catch {
+          setApiUploadStates((current) => ({ ...current, [staged.id]: "failed" }));
+          hasFailures = true;
+        }
+      }
+
+      if (hasFailures) {
+        setApiActionError("Some documents did not upload. The case remains a draft; retry the failed files to continue.");
+        return;
+      }
+      await refreshApiData();
+    } catch (error) {
+      setApiActionError(getErrorMessage(error));
+    } finally {
+      setApiBusy(false);
+    }
+  };
+
+  const handleSubmitApiCase = async () => {
+    if (!apiCaseId) return;
+    setApiBusy(true);
+    setApiActionError(null);
+    try {
+      const submitted = await submitCase(apiCaseId);
+      await refreshApiData();
+      navigate(`/cases/${submitted.id}`);
+    } catch (error) {
+      setApiActionError(getErrorMessage(error));
+    } finally {
+      setApiBusy(false);
+    }
+  };
+
+  const allApiFilesUploaded =
+    dataMode === "api" &&
+    apiCaseId !== null &&
+    stagedFiles.length > 0 &&
+    stagedFiles.every((item) => apiUploadStates[item.id] === "uploaded");
+
   return (
     <motion.div
       className="rt-stack-lg"
@@ -208,7 +303,9 @@ export function NewAnalysisPage() {
             Bring together a claim, its supporting documents and the policy that governs the decision.
           </p>
         </div>
-        <Badge tone="demo">LOCAL DEMO INTAKE</Badge>
+        <Badge tone={dataMode === "api" ? "info" : "demo"}>
+          {dataMode === "api" ? "API WORKSPACE INTAKE" : "LOCAL DEMO INTAKE"}
+        </Badge>
       </section>
 
       {/* Stepper */}
@@ -261,9 +358,17 @@ export function NewAnalysisPage() {
       >
         <AlertCircle size={17} style={{ flexShrink: 0 }} />
         <span>
-          Files are selected locally. Backend processing is not connected yet, and document contents are not persisted.
+          {dataMode === "api"
+            ? "Files upload to the local workspace API. Documents are stored as unscanned evidence; no extraction or reasoning runs."
+            : "Files are selected locally. Backend processing is not connected yet, and document contents are not persisted."}
         </span>
       </div>
+
+      {dataMode === "api" && apiActionError && (
+        <div role="alert" className="rt-card" style={{ color: "var(--rt-error-text)", borderColor: "var(--rt-error-border)" }}>
+          {apiActionError}
+        </div>
+      )}
 
       {step === 1 && (
         <Card className="rt-stack-md">
@@ -356,7 +461,7 @@ export function NewAnalysisPage() {
                           {item.file.name}
                         </div>
                         <div style={{ fontSize: "var(--rt-text-meta)", color: "var(--rt-text-muted)" }}>
-                          {item.fileType} · {item.sizeLabel} · Local Demo
+                          {item.fileType} · {item.sizeLabel} · {dataMode === "api" ? "Selected" : "Local Demo"}
                         </div>
                       </div>
                     </div>
@@ -366,6 +471,7 @@ export function NewAnalysisPage() {
                         className="rt-select"
                         aria-label={`Document category for ${item.file.name}`}
                         value={item.category}
+                        disabled={dataMode === "api" && apiUploadStates[item.id] === "uploaded"}
                         onChange={(e) =>
                           updateFileCategory(item.id, e.target.value as DocumentCategory)
                         }
@@ -420,7 +526,7 @@ export function NewAnalysisPage() {
               Claim details
             </h2>
             <p style={{ margin: 0, fontSize: "var(--rt-text-sm)", color: "var(--rt-text-secondary)" }}>
-              Enter metadata for the demonstration case record.
+              {dataMode === "api" ? "Enter claim metadata for the persisted draft case." : "Enter metadata for the demonstration case record."}
             </p>
           </div>
 
@@ -575,10 +681,12 @@ export function NewAnalysisPage() {
         <Card className="rt-stack-md">
           <div>
             <h2 style={{ margin: "0 0 4px", fontSize: "var(--rt-text-card)" }}>
-              Review and create demo analysis
+              {dataMode === "api" ? "Review and create case" : "Review and create demo analysis"}
             </h2>
             <p style={{ margin: 0, fontSize: "var(--rt-text-sm)", color: "var(--rt-text-secondary)" }}>
-              Confirm the staged documents and claim metadata before creating a local demonstration case.
+              {dataMode === "api"
+                ? "Create a persisted draft, upload each selected document, then submit the case for review."
+                : "Confirm the staged documents and claim metadata before creating a local demonstration case."}
             </p>
           </div>
 
@@ -608,7 +716,14 @@ export function NewAnalysisPage() {
                 {stagedFiles.map((f) => (
                   <div key={f.id} className="rt-row-between">
                     <span>{f.file.name}</span>
-                    <Badge tone="neutral">{f.category}</Badge>
+                    <span className="rt-row">
+                      <Badge tone="neutral">{f.category}</Badge>
+                      {dataMode === "api" && apiUploadStates[f.id] && (
+                        <Badge tone={apiUploadStates[f.id] === "uploaded" ? "success" : apiUploadStates[f.id] === "failed" ? "error" : "info"}>
+                          {apiUploadStates[f.id]}
+                        </Badge>
+                      )}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -624,9 +739,22 @@ export function NewAnalysisPage() {
                 Edit Details
               </Button>
             </div>
-            <Button variant="primary" onClick={handleSubmitDemo}>
-              Create Demo Analysis <ArrowRight size={16} />
-            </Button>
+            {dataMode === "api" ? (
+              allApiFilesUploaded ? (
+                <Button variant="primary" disabled={apiBusy} onClick={handleSubmitApiCase}>
+                  Submit Case <ArrowRight size={16} />
+                </Button>
+              ) : (
+                <Button variant="primary" disabled={apiBusy} onClick={handleCreateDraftAndUpload}>
+                  {apiBusy ? "Saving…" : apiCaseId ? "Retry Failed Uploads" : "Create Draft & Upload"}
+                  <ArrowRight size={16} />
+                </Button>
+              )
+            ) : (
+              <Button variant="primary" onClick={handleSubmitDemo}>
+                Create Demo Analysis <ArrowRight size={16} />
+              </Button>
+            )}
           </div>
         </Card>
       )}

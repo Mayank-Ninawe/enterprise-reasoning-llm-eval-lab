@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DEMO_CASES } from "../data/demoCases";
 import { DEMO_NOTIFICATIONS } from "../data/demoNotifications";
 import { DEMO_POLICIES } from "../data/demoPolicies";
@@ -10,7 +10,22 @@ import type {
   PolicyRecord,
   WorkspaceSettings,
 } from "../types";
+import { DATA_MODE } from "../services/api/client";
+import { listCases } from "../services/api/cases";
+import { listPolicies } from "../services/api/policies";
+import { getOverview } from "../services/api/overview";
+import { getErrorMessage } from "../services/api/errors";
+import type { ApiCase, ApiOverview, ApiPolicy } from "../services/api/types";
 import { AppContext, DEFAULT_SETTINGS, type AppContextValue } from "./appContext";
+
+async function loadApiWorkspace(signal?: AbortSignal) {
+  const [casePage, policies, overview] = await Promise.all([
+    listCases({}, signal),
+    listPolicies(signal),
+    getOverview(signal),
+  ]);
+  return { cases: casePage.data, policies, overview };
+}
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const [userCases, setUserCases] = useLocalStorage<CaseRecord[]>(
@@ -29,7 +44,46 @@ export function AppProviders({ children }: { children: ReactNode }) {
     DEMO_NOTIFICATIONS
   );
   const [globalSearch, setGlobalSearch] = useState("");
+  const [apiCases, setApiCases] = useState<ApiCase[]>([]);
+  const [apiPolicies, setApiPolicies] = useState<ApiPolicy[]>([]);
+  const [apiOverview, setApiOverview] = useState<ApiOverview | null>(null);
+  const [apiLoading, setApiLoading] = useState(DATA_MODE === "api");
+  const [apiError, setApiError] = useState<string | null>(null);
   const { toasts, notify, dismissToast } = useToast();
+
+  useEffect(() => {
+    if (DATA_MODE !== "api") return;
+    const controller = new AbortController();
+    loadApiWorkspace(controller.signal)
+      .then((result) => {
+        setApiCases(result.cases);
+        setApiPolicies(result.policies);
+        setApiOverview(result.overview);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setApiError(getErrorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setApiLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const refreshApiData = async () => {
+    if (DATA_MODE !== "api") return;
+    setApiLoading(true);
+    setApiError(null);
+    try {
+      const result = await loadApiWorkspace();
+      setApiCases(result.cases);
+      setApiPolicies(result.policies);
+      setApiOverview(result.overview);
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setApiLoading(false);
+    }
+  };
 
   const cases = useMemo(() => [...userCases, ...DEMO_CASES], [userCases]);
   const policies = useMemo(() => [...userPolicies, ...DEMO_POLICIES], [userPolicies]);
@@ -90,6 +144,13 @@ export function AppProviders({ children }: { children: ReactNode }) {
   };
 
   const value: AppContextValue = {
+    dataMode: DATA_MODE,
+    apiCases,
+    apiPolicies,
+    apiOverview,
+    apiLoading,
+    apiError,
+    refreshApiData,
     cases,
     addDemoCase,
     policies,

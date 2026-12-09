@@ -37,7 +37,7 @@ BM25, Sentence Transformers and FAISS.
 
 ## Project Status
 
-Currently in Phase 1: Project Foundation.
+Phase 3 backend foundation is implemented: versioned case, document, policy, and overview APIs; PostgreSQL models/migrations; workspace-scoped local development authorization; and an opt-in frontend API mode. A PostgreSQL server is not installed/configured in the current environment, so live PostgreSQL migration and persistence verification remains pending. OCR, extraction, retrieval, model reasoning, and reimbursement decisions are not implemented in this phase.
 
 ## Project Structure
 
