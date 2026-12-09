@@ -1,0 +1,338 @@
+import { useMemo, useState } from "react";
+import { motion } from "motion/react";
+import { FileCheck2, History, Plus, ShieldCheck } from "lucide-react";
+import { useAppContext } from "../app/appContext";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Card } from "../components/ui/Card";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Modal } from "../components/ui/Modal";
+import { SearchInput } from "../components/ui/SearchInput";
+import type { PolicyRecord } from "../types";
+import "./pages.css";
+
+export function PoliciesPage() {
+  const { policies, addDemoPolicy, notify } = useAppContext();
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [selectedId, setSelectedId] = useState<string>(policies[0]?.id ?? "");
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("Software & SaaS");
+  const [newLimit, setNewLimit] = useState("25000");
+
+  const categories = useMemo(
+    () => ["All", ...Array.from(new Set(policies.map((p) => p.category)))],
+    [policies]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return policies.filter((p) => {
+      const matchCat = categoryFilter === "All" || p.category === categoryFilter;
+      const matchQ = [p.name, p.category, p.version, p.overview]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+      return matchCat && matchQ;
+    });
+  }, [policies, search, categoryFilter]);
+
+  const activePolicy =
+    filtered.find((p) => p.id === selectedId) ?? filtered[0] ?? null;
+
+  const handleCreateDemoPolicy = () => {
+    if (!newName.trim()) {
+      notify("Enter a policy name to create a local demo policy.", "warning");
+      return;
+    }
+    const limitNum = Number(newLimit) || 25000;
+    const record: PolicyRecord = {
+      id: `pol-demo-${Date.now()}`,
+      name: newName.trim(),
+      category: newCategory,
+      version: "v0.1 (Local Demo)",
+      effectiveDate: new Date().toISOString().slice(0, 10),
+      lastUpdated: "Just now",
+      status: "Draft (Local)",
+      overview: "Locally created demonstration policy. Server-side policy indexing is not connected yet.",
+      rules: [
+        {
+          id: `rule-demo-${Date.now()}`,
+          title: `${newCategory} Demo Limit`,
+          condition: "Claim amount must be within the local demonstration threshold.",
+          limitText: `₹${limitNum.toLocaleString("en-IN")} per claim`,
+          limitAmount: limitNum,
+          requiredEvidence: ["Itemized invoice or receipt"],
+          exceptions: "Local demonstration rule only.",
+        },
+      ],
+      versions: [
+        {
+          version: "v0.1",
+          effectiveDate: new Date().toISOString().slice(0, 10),
+          summary: "Created locally in Policy Library demo.",
+          author: "Workspace Admin (Local)",
+        },
+      ],
+    };
+    addDemoPolicy(record);
+    setSelectedId(record.id);
+    setNewName("");
+    setModalOpen(false);
+    notify("Demo policy added locally.", "success");
+  };
+
+  return (
+    <motion.div
+      className="rt-stack-lg"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+    >
+      <section className="rt-page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <div className="rt-eyebrow">
+            <span className="rt-eyebrow-line" aria-hidden="true" />
+            GOVERNANCE & RULES
+          </div>
+          <div className="rt-row" style={{ flexWrap: "wrap" }}>
+            <h1 className="rt-page-title">Policy Library</h1>
+            <Badge tone="demo">EXAMPLE POLICIES</Badge>
+          </div>
+          <p className="rt-page-desc">
+            Organize the rules and supporting documents used to evaluate reimbursement claims.
+          </p>
+        </div>
+
+        <Button variant="primary" onClick={() => setModalOpen(true)}>
+          <Plus size={16} /> Add Demo Policy
+        </Button>
+      </section>
+
+      <div className="rt-two-col">
+        {/* Policy List */}
+        <Card className="rt-stack-md">
+          <div className="rt-row" style={{ flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: "180px" }}>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Search policies..."
+                ariaLabel="Search policies"
+              />
+            </div>
+            <select
+              className="rt-select"
+              aria-label="Filter policies by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              style={{ width: "200px", minHeight: "38px" }}
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === "All" ? "All categories" : cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon={FileCheck2}
+              title="No matching policies"
+              description="Try another search term or category filter."
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch("");
+                    setCategoryFilter("All");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <div className="rt-stack-xs">
+              {filtered.map((policy) => {
+                const isSelected = activePolicy?.id === policy.id;
+                return (
+                  <button
+                    key={policy.id}
+                    type="button"
+                    className={`rt-card rt-card-interactive ${isSelected ? "rt-card-selected" : ""}`}
+                    style={{
+                      padding: "14px 16px",
+                      textAlign: "left",
+                      cursor: "pointer",
+                      width: "100%",
+                    }}
+                    onClick={() => setSelectedId(policy.id)}
+                  >
+                    <div className="rt-row-between" style={{ gap: "10px" }}>
+                      <strong style={{ fontSize: "var(--rt-text-base)", color: "var(--rt-text-primary)" }}>
+                        {policy.name}
+                      </strong>
+                      <Badge tone={policy.status === "Illustrative" ? "demo" : "info"}>
+                        {policy.status}
+                      </Badge>
+                    </div>
+                    <div
+                      style={{
+                        marginTop: "6px",
+                        fontSize: "var(--rt-text-meta)",
+                        color: "var(--rt-text-muted)",
+                      }}
+                    >
+                      {policy.category} · {policy.version} · Effective {policy.effectiveDate} ·{" "}
+                      {policy.rules.length} rule{policy.rules.length === 1 ? "" : "s"}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        {/* Policy Detail */}
+        {activePolicy && (
+          <Card className="rt-stack-md">
+            <div>
+              <div className="rt-row-between" style={{ flexWrap: "wrap" }}>
+                <span className="rt-kicker">{activePolicy.category}</span>
+                <Badge tone="demo">Example Policy — Not Live Corporate Policy</Badge>
+              </div>
+              <h2 style={{ margin: "6px 0 6px", fontSize: "var(--rt-text-section)" }}>
+                {activePolicy.name}
+              </h2>
+              <p style={{ margin: 0, fontSize: "var(--rt-text-sm)", color: "var(--rt-text-secondary)" }}>
+                {activePolicy.overview}
+              </p>
+            </div>
+
+            <div className="rt-stack-sm">
+              <div className="rt-row">
+                <ShieldCheck size={17} color="var(--rt-green-700)" />
+                <strong style={{ fontSize: "var(--rt-text-card)" }}>
+                  Structured Rules ({activePolicy.rules.length})
+                </strong>
+              </div>
+
+              {activePolicy.rules.map((rule) => (
+                <div
+                  key={rule.id}
+                  style={{
+                    padding: "14px",
+                    borderRadius: "var(--rt-radius-md)",
+                    background: "var(--rt-bg-muted)",
+                    border: "1px solid var(--rt-border-subtle)",
+                  }}
+                >
+                  <div className="rt-row-between" style={{ marginBottom: "6px" }}>
+                    <strong style={{ fontSize: "var(--rt-text-sm)" }}>{rule.title}</strong>
+                    <Badge tone="neutral">{rule.limitText}</Badge>
+                  </div>
+                  <p style={{ margin: "0 0 8px", fontSize: "var(--rt-text-sm)", color: "var(--rt-text-secondary)" }}>
+                    {rule.condition}
+                  </p>
+                  <div style={{ fontSize: "var(--rt-text-meta)", color: "var(--rt-text-muted)" }}>
+                    <strong>Required evidence:</strong> {rule.requiredEvidence.join(", ")}
+                  </div>
+                  <div style={{ marginTop: "4px", fontSize: "var(--rt-text-meta)", color: "var(--rt-text-muted)" }}>
+                    <strong>Exceptions:</strong> {rule.exceptions}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rt-stack-xs">
+              <div className="rt-row">
+                <History size={16} color="var(--rt-text-muted)" />
+                <strong style={{ fontSize: "var(--rt-text-sm)" }}>Version History</strong>
+              </div>
+              {activePolicy.versions.map((ver) => (
+                <div
+                  key={ver.version}
+                  style={{
+                    fontSize: "var(--rt-text-meta)",
+                    color: "var(--rt-text-secondary)",
+                    padding: "8px 10px",
+                    borderLeft: "2px solid var(--rt-border-strong)",
+                  }}
+                >
+                  <strong>{ver.version}</strong> ({ver.effectiveDate}) — {ver.summary}
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Add Demo Policy"
+        subtitle="Creates a local demonstration policy record. Actual policy document upload is not connected yet."
+      >
+        <div className="rt-stack-md">
+          <div className="rt-field">
+            <label className="rt-label" htmlFor="pol-name">
+              Policy name <span className="rt-required">*</span>
+            </label>
+            <input
+              id="pol-name"
+              className="rt-input"
+              placeholder="e.g., Remote Equipment Stipend Policy"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+            />
+          </div>
+
+          <div className="rt-field">
+            <label className="rt-label" htmlFor="pol-cat">
+              Category
+            </label>
+            <select
+              id="pol-cat"
+              className="rt-select"
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+            >
+              <option value="Software & SaaS">Software & SaaS</option>
+              <option value="Travel & Accommodation">Travel & Accommodation</option>
+              <option value="Office Expenses">Office Expenses</option>
+              <option value="Professional Services">Professional Services</option>
+              <option value="Hardware Purchases">Hardware Purchases</option>
+            </select>
+          </div>
+
+          <div className="rt-field">
+            <label className="rt-label" htmlFor="pol-limit">
+              Illustrative limit (INR)
+            </label>
+            <input
+              id="pol-limit"
+              type="number"
+              className="rt-input"
+              value={newLimit}
+              onChange={(e) => setNewLimit(e.target.value)}
+            />
+          </div>
+
+          <div className="rt-row-between">
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleCreateDemoPolicy}>
+              Create Local Demo Policy
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </motion.div>
+  );
+}
