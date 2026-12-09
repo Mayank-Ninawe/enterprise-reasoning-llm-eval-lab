@@ -21,6 +21,74 @@ export interface ApiDocument {
   storage_status: string;
   malware_scan_status: string;
   created_at: string;
+  processing_status?: ApiProcessingState;
+}
+
+export type ApiProcessingState =
+  | "queued"
+  | "processing"
+  | "retry_wait"
+  | "succeeded"
+  | "partial"
+  | "failed";
+
+export interface ApiEvidence {
+  document_id: string;
+  page_number: number;
+  source_type: "ocr" | "digital_text" | "spreadsheet";
+  source_quote: string;
+  character_start: number | null;
+  character_end: number | null;
+  bounding_box: number[] | null;
+  sheet_name: string | null;
+  row_number: number | null;
+  column_name: string | null;
+  cell_reference: string | null;
+}
+
+export interface ApiExtractionField {
+  value: string | string[] | null;
+  normalized_value: string | null;
+  status: "extracted" | "not_found" | "needs_review" | "conflicting" | "invalid";
+  confidence_score: number | null;
+  confidence_type: "heuristic" | "ocr" | "calibrated" | null;
+  evidence: ApiEvidence[];
+}
+
+export interface ApiDocumentExtraction {
+  schema_version: string;
+  document_type: string | null;
+  document_language: string | null;
+  page_count: number;
+  processing_method: string;
+  fields: Record<string, ApiExtractionField>;
+  line_items: Array<Record<string, ApiExtractionField>>;
+}
+
+export interface ApiProcessingStatusResponse {
+  document_id: string;
+  job_id: string;
+  status: ApiProcessingState;
+  attempt_count: number;
+  maximum_attempts: number;
+  page_count: number;
+  pipeline_version: string;
+  ocr_engine: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  next_attempt_at: string | null;
+  error_code: string | null;
+  error_message: string | null;
+}
+
+export interface ApiExtractionResponse {
+  document_id: string;
+  processing_job_id: string;
+  status: "succeeded" | "partial";
+  extraction: ApiDocumentExtraction;
+  validation_results: Array<{ code: string; field: string | null; status: "invalid" | "needs_review" }>;
+  created_at: string;
 }
 
 export interface ApiCase {

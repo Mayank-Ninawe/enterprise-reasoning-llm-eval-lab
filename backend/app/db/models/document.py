@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -44,6 +45,7 @@ class Document(Base):
             "malware_scan_status in ('not_scanned', 'clean', 'threat_detected', 'scan_failed')",
             name="valid_scan_status",
         ),
+        UniqueConstraint("workspace_id", "id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

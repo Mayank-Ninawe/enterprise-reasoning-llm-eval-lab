@@ -10,6 +10,7 @@ from ..core.config import Settings
 from ..core.exceptions import AppError
 from ..db.models import Document, PolicyVersion
 from ..repositories.case_repository import CaseRepository
+from ..repositories.document_processing_repository import DocumentProcessingRepository
 from ..repositories.document_repository import DocumentRepository
 from ..repositories.policy_repository import PolicyRepository
 from ..storage import (
@@ -22,6 +23,7 @@ from ..storage import (
 )
 from ..storage.local import UploadTooLargeError
 from .audit_service import record_case_event
+from .document_processing.dispatcher import PIPELINE_VERSION
 
 
 def _scan_staged_file(scanner: MalwareScanner, path) -> ScanStatus:
@@ -118,6 +120,13 @@ def upload_case_document(
                 uploaded_by=principal.subject_id,
             )
             session.add(document)
+            DocumentProcessingRepository.enqueue(
+                session,
+                workspace_id=principal.workspace_id,
+                document=document,
+                maximum_attempts=settings.document_processing_max_attempts,
+                pipeline_version=PIPELINE_VERSION,
+            )
             case.version += 1
             case.updated_by = principal.subject_id
             record_case_event(
@@ -234,6 +243,13 @@ def upload_policy_document(
                 uploaded_by=principal.subject_id,
             )
             session.add(document)
+            DocumentProcessingRepository.enqueue(
+                session,
+                workspace_id=principal.workspace_id,
+                document=document,
+                maximum_attempts=settings.document_processing_max_attempts,
+                pipeline_version=PIPELINE_VERSION,
+            )
             session.commit()
             session.refresh(document)
             return document

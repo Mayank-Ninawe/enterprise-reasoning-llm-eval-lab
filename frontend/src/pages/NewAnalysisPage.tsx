@@ -20,6 +20,7 @@ import { buildDemoCaseFromWizard, formatCurrency } from "../data/demoCases";
 import { createCase, submitCase } from "../services/api/cases";
 import { getErrorMessage } from "../services/api/errors";
 import { uploadCaseDocument } from "../services/api/documents";
+import type { ApiDocument } from "../services/api/types";
 import type { ClaimDetails, DocumentCategory, DocumentRecord } from "../types";
 import "./pages.css";
 
@@ -76,6 +77,7 @@ export function NewAnalysisPage() {
   const [fileError, setFileError] = useState("");
   const [apiCaseId, setApiCaseId] = useState<string | null>(null);
   const [apiUploadStates, setApiUploadStates] = useState<Record<string, "uploading" | "uploaded" | "failed">>({});
+  const [apiDocuments, setApiDocuments] = useState<Record<string, ApiDocument>>({});
   const [apiActionError, setApiActionError] = useState<string | null>(null);
   const [apiBusy, setApiBusy] = useState(false);
 
@@ -244,7 +246,8 @@ export function NewAnalysisPage() {
                 ? "supporting_spreadsheet"
                 : "other";
         try {
-          await uploadCaseDocument(caseId, staged.file, category);
+          const uploaded = await uploadCaseDocument(caseId, staged.file, category);
+          setApiDocuments((current) => ({ ...current, [staged.id]: uploaded }));
           setApiUploadStates((current) => ({ ...current, [staged.id]: "uploaded" }));
         } catch {
           setApiUploadStates((current) => ({ ...current, [staged.id]: "failed" }));
@@ -359,7 +362,7 @@ export function NewAnalysisPage() {
         <AlertCircle size={17} style={{ flexShrink: 0 }} />
         <span>
           {dataMode === "api"
-            ? "Files upload to the local workspace API. Documents are stored as unscanned evidence; no extraction or reasoning runs."
+            ? "Files are stored locally and queued for asynchronous document extraction. Upload completion does not mean extraction is finished."
             : "Files are selected locally. Backend processing is not connected yet, and document contents are not persisted."}
         </span>
       </div>
@@ -724,9 +727,19 @@ export function NewAnalysisPage() {
                         </Badge>
                       )}
                     </span>
+                    {dataMode === "api" && apiDocuments[f.id] && (
+                      <span className="rt-page-desc" style={{ display: "block", marginTop: "4px" }}>
+                        Document ID: {apiDocuments[f.id].id} · Processing: {apiDocuments[f.id].processing_status ?? "queued"}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
+              {dataMode === "api" && Object.keys(apiDocuments).length > 0 && (
+                <p className="rt-page-desc" style={{ marginBottom: 0 }}>
+                  Extraction runs asynchronously in the document worker; refresh the case detail to see results.
+                </p>
+              )}
             </div>
           </div>
 

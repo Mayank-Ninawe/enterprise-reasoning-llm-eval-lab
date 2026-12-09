@@ -18,3 +18,4 @@ class DocumentResponse(StrictModel):
     storage_status: str
     malware_scan_status: str
     created_at: datetime
+    processing_status: str | None = None

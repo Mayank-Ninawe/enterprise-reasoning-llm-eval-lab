@@ -10,6 +10,7 @@ from ....core.auth import Principal, require_permission
 from ....core.exceptions import AppError
 from ....db.models import PolicyVersion
 from ....db.session import get_session
+from ....repositories.document_processing_repository import DocumentProcessingRepository
 from ....repositories.document_repository import DocumentRepository
 from ....repositories.policy_repository import PolicyRepository
 from ....schemas.documents import DocumentResponse
@@ -40,6 +41,7 @@ def document_response(document) -> DocumentResponse:
         storage_status=document.storage_status,
         malware_scan_status=document.malware_scan_status,
         created_at=document.created_at,
+        processing_status=None,
     )
 
 
@@ -69,7 +71,12 @@ def upload_document_endpoint(
         source=file.file,
         category=category,
     )
-    return {"data": document_response(document)}
+    job = DocumentProcessingRepository.get_latest_job(
+        session, principal.workspace_id, document.id
+    )
+    response = document_response(document)
+    response.processing_status = job.status if job else None
+    return {"data": response}
 
 
 @router.get("/cases/{case_id}/documents")
@@ -111,7 +118,12 @@ def upload_policy_document_endpoint(
         source=file.file,
         category=category,
     )
-    return {"data": document_response(document)}
+    job = DocumentProcessingRepository.get_latest_job(
+        session, principal.workspace_id, document.id
+    )
+    response = document_response(document)
+    response.processing_status = job.status if job else None
+    return {"data": response}
 
 
 @router.get("/policies/{policy_id}/versions/{version_id}/documents")

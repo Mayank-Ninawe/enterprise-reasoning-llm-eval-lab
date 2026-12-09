@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { useAppContext } from "../app/appContext";
 import { ReasoningTrace } from "../components/dashboard/ReasoningTrace";
+import { DocumentExtractionPanel } from "../components/documents/DocumentExtractionPanel";
+import { DocumentProcessingStatus } from "../components/documents/DocumentProcessingStatus";
+import {
+  getProcessingAvailabilityMessage,
+  getSecurityScanLabel,
+} from "../components/documents/documentProcessingState";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -21,9 +27,18 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 import { Tabs } from "../components/ui/Tabs";
 import { formatCurrency } from "../data/demoCases";
 import { getCase } from "../services/api/cases";
-import { downloadDocument } from "../services/api/documents";
+import {
+  downloadDocument,
+  getDocumentExtraction,
+  getDocumentProcessingStatus,
+  requestDocumentProcessing,
+} from "../services/api/documents";
 import { getErrorMessage } from "../services/api/errors";
-import type { ApiCase } from "../services/api/types";
+import type {
+  ApiCase,
+  ApiExtractionResponse,
+  ApiProcessingStatusResponse,
+} from "../services/api/types";
 import "./pages.css";
 
 type CaseTab = "overview" | "documents" | "trace" | "decision";
@@ -427,6 +442,13 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
   const [retryToken, setRetryToken] = useState(0);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [processingStatuses, setProcessingStatuses] = useState<Record<string, ApiProcessingStatusResponse>>({});
+  const [processingErrors, setProcessingErrors] = useState<Record<string, string>>({});
+  const [extractions, setExtractions] = useState<Record<string, ApiExtractionResponse>>({});
+  const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [processingRefreshToken, setProcessingRefreshToken] = useState(0);
+  const processingDocuments = record?.documents;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -440,6 +462,50 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
       });
     return () => controller.abort();
   }, [caseId, retryToken]);
+
+  useEffect(() => {
+    if (!processingDocuments) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let cancelled = false;
+
+    const refreshStatuses = async () => {
+      const nextStatuses: Record<string, ApiProcessingStatusResponse> = {};
+      const nextErrors: Record<string, string> = {};
+      await Promise.all(processingDocuments.map(async (document) => {
+        try {
+          const current = await getDocumentProcessingStatus(document.id, controller.signal);
+          nextStatuses[document.id] = current;
+          if (current.status === "succeeded" || current.status === "partial") {
+            try {
+              const extraction = await getDocumentExtraction(document.id, controller.signal);
+              if (!cancelled) {
+                setExtractions((existing) => ({ ...existing, [document.id]: extraction }));
+              }
+            } catch (cause) {
+              if (!controller.signal.aborted) nextErrors[document.id] = getErrorMessage(cause);
+            }
+          }
+        } catch (cause) {
+          if (!controller.signal.aborted) nextErrors[document.id] = getErrorMessage(cause);
+        }
+      }));
+      if (cancelled) return;
+      setProcessingStatuses((existing) => ({ ...existing, ...nextStatuses }));
+      setProcessingErrors((existing) => ({ ...existing, ...nextErrors }));
+      const active = Object.values(nextStatuses).some((item) =>
+        item.status === "queued" || item.status === "processing" || item.status === "retry_wait",
+      );
+      if (active) timer = window.setTimeout(() => void refreshStatuses(), 2500);
+    };
+
+    void refreshStatuses();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [processingDocuments, processingRefreshToken]);
 
   const retry = () => {
     setLoading(true);
@@ -456,6 +522,26 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
       setDownloadError(getErrorMessage(cause));
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const handleProcessingRetry = async (documentId: string) => {
+    setRetryingDocumentId(documentId);
+    setRetryError(null);
+    try {
+      await requestDocumentProcessing(documentId, { retryFailed: true });
+      const status = await getDocumentProcessingStatus(documentId);
+      setProcessingStatuses((current) => ({ ...current, [documentId]: status }));
+      setProcessingRefreshToken((current) => current + 1);
+      setProcessingErrors((current) => {
+        const next = { ...current };
+        delete next[documentId];
+        return next;
+      });
+    } catch (cause) {
+      setRetryError(getErrorMessage(cause));
+    } finally {
+      setRetryingDocumentId(null);
     }
   };
 
@@ -481,6 +567,13 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
   }
 
   const documentCount = record.documents.length;
+  const reasoningAvailabilityMessage = getProcessingAvailabilityMessage(
+    record.documents.map(
+      (document) =>
+        processingStatuses[document.id]?.status ?? document.processing_status,
+    ),
+    documentCount > 0,
+  );
   return (
     <motion.div
       className="rt-stack-lg"
@@ -521,15 +614,15 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
           {documentCount === 0 ? (
             <p className="rt-page-desc">No documents are attached to this case.</p>
           ) : record.documents.map((document) => (
-            <div key={document.id} className="rt-row-between rt-card">
+            <div key={document.id} className="rt-row-between rt-card" style={{ flexWrap: "wrap" }}>
               <div>
                 <strong>{document.safe_display_filename}</strong>
                 <div className="rt-page-desc" style={{ marginTop: "4px" }}>
-                  {document.category} · {Math.ceil(document.file_size_bytes / 1024)} KB · {document.malware_scan_status.replaceAll("_", " ")}
+                  {document.category} · {Math.ceil(document.file_size_bytes / 1024)} KB
                 </div>
               </div>
               <Badge tone={document.malware_scan_status === "not_scanned" ? "warning" : "neutral"}>
-                {document.malware_scan_status.replaceAll("_", " ")}
+                {getSecurityScanLabel(document.malware_scan_status)}
               </Badge>
               <Button
                 size="sm"
@@ -541,9 +634,24 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
                 <Download size={15} />
                 {downloadingId === document.id ? "Downloading…" : "Download"}
               </Button>
+              <div className="rt-stack-sm" style={{ flexBasis: "100%" }}>
+                <DocumentProcessingStatus
+                  status={processingStatuses[document.id] ?? null}
+                  error={processingErrors[document.id]}
+                  retrying={retryingDocumentId === document.id}
+                  onRetry={() => void handleProcessingRetry(document.id)}
+                />
+                {extractions[document.id] && (
+                  <DocumentExtractionPanel
+                    extraction={extractions[document.id].extraction}
+                    validationResults={extractions[document.id].validation_results}
+                  />
+                )}
+              </div>
             </div>
           ))}
           {downloadError && <p role="alert" className="rt-field-error">{downloadError}</p>}
+          {retryError && <p role="alert" className="rt-field-error">{retryError}</p>}
         </Card>
         <Card className="rt-stack-sm">
           <div className="rt-row-between">
@@ -567,7 +675,7 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
           <Badge tone="neutral">Not available</Badge>
         </div>
         <p className="rt-page-desc" style={{ margin: 0 }}>
-          This phase stores claims and evidence only. No OCR, policy retrieval, model reasoning, or reimbursement decision has run.
+          {reasoningAvailabilityMessage}
         </p>
       </Card>
     </motion.div>

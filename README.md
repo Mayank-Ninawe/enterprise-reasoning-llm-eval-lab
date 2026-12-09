@@ -37,7 +37,7 @@ BM25, Sentence Transformers and FAISS.
 
 ## Project Status
 
-Phase 3 backend foundation is implemented: versioned case, document, policy, and overview APIs; PostgreSQL models/migrations; workspace-scoped local development authorization; and an opt-in frontend API mode. A PostgreSQL server is not installed/configured in the current environment, so live PostgreSQL migration and persistence verification remains pending. OCR, extraction, retrieval, model reasoning, and reimbursement decisions are not implemented in this phase.
+Phase 3 backend foundation is implemented. Phase 4 adds local asynchronous document processing, a PostgreSQL-backed job queue, per-page PDF OCR decisions, structured spreadsheet reading, and deterministic evidence-backed extraction. Policy retrieval, model reasoning, and reimbursement decisions are not implemented here. Actual OCR model inference and live PostgreSQL queue/migration verification depend on the local model files and dedicated PostgreSQL test configuration; see [Phase 4 local setup](docs/deployment/phase-4-local-setup.md) and [Phase 4 architecture](docs/architecture/phase-4-document-processing.md).
 
 ## Project Structure
 

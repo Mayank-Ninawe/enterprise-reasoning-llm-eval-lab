@@ -41,6 +41,7 @@ artifacts/restore-test/
 data/raw/
 data/interim/
 data/uploads/
+data/phase4-samples/
 
 # Editor and operating system
 .vscode/*
