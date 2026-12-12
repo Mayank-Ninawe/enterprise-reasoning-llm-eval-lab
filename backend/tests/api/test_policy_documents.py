@@ -28,9 +28,14 @@ def test_policy_version_document_upload_and_published_immutability(client):
     assert downloaded.status_code == 200
     assert downloaded.content == b"%PDF-1.7 policy source"
 
-    published = client.patch(
-        f"/api/v1/policies/{policy['id']}",
-        json={"status": "published"},
+    reviewed = client.post(
+        f"/api/v1/policies/{policy['id']}/versions/{version_id}/lifecycle",
+        json={"action": "submit_review"},
+    )
+    assert reviewed.status_code == 200
+    published = client.post(
+        f"/api/v1/policies/{policy['id']}/versions/{version_id}/lifecycle",
+        json={"action": "publish"},
     )
     assert published.status_code == 200
 

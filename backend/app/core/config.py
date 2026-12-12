@@ -19,6 +19,30 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "test", "production"] = "development"
     demo_mode: bool = True
+    firebase_auth_enabled: bool = Field(
+        default=False,
+        validation_alias="RULETRACE_FIREBASE_AUTH_ENABLED",
+    )
+    firebase_project_id: str | None = Field(
+        default=None,
+        validation_alias="FIREBASE_PROJECT_ID",
+    )
+    firebase_service_account_path: Path | None = Field(
+        default=None,
+        validation_alias="FIREBASE_SERVICE_ACCOUNT_PATH",
+    )
+    rate_limit_enabled: bool = Field(default=True, validation_alias="RULETRACE_RATE_LIMIT_ENABLED")
+    rate_limit_ip_per_minute: int = Field(
+        default=300, ge=1, le=100000, validation_alias="RULETRACE_RATE_LIMIT_IP_PER_MINUTE"
+    )
+    rate_limit_subject_per_minute: int = Field(
+        default=120, ge=1, le=100000, validation_alias="RULETRACE_RATE_LIMIT_SUBJECT_PER_MINUTE"
+    )
+    security_hash_key: SecretStr = Field(
+        default=SecretStr(""), validation_alias="RULETRACE_SECURITY_HASH_KEY"
+    )
+    policy_lifecycle_privileged_enabled: bool = False
+    policy_emergency_operations_enabled: bool = False
     database_url: SecretStr = SecretStr(
         "postgresql+psycopg://ruletrace_app:CHANGE_ME@127.0.0.1:5432/ruletrace"
     )
@@ -73,6 +97,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_runtime_mode(self) -> "Settings":
+        if len(self.security_hash_key.get_secret_value()) < 32:
+            raise ValueError("RULETRACE_SECURITY_HASH_KEY must contain at least 32 characters.")
         if self.app_env == "production":
             raise ValueError(
                 "Production startup is disabled until a real authentication provider, "

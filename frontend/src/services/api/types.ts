@@ -127,6 +127,7 @@ export interface ApiPolicyVersion {
   status: string;
   created_at: string;
   rules: ApiPolicyRule[];
+  ast_rules?: ApiPolicyRule[];
 }
 
 export interface ApiPolicy {
@@ -138,6 +139,27 @@ export interface ApiPolicy {
   created_at: string;
   updated_at: string;
   versions: ApiPolicyVersion[];
+}
+
+export interface ApiReasoningRun {
+  run_id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  outcome: "eligible" | "ineligible" | "needs_review" | null;
+  reason_codes: string[];
+  warnings: string[];
+  verification_state: "passed" | "failed" | "unknown";
+  created_at: string;
+}
+
+export interface ApiPolicyCandidate {
+  policy_id: string;
+  version_id: string;
+  effective_from: string;
+  effective_until: string | null;
+  scope_key: string;
+  history_hash: string;
+  match_reasons: string[];
+  clauses: Array<Record<string, unknown>>;
 }
 
 export interface ApiOverview {

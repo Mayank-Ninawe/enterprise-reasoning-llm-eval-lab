@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CheckCheck, Menu, Search, Settings2, User } from "lucide-react";
+import { Bell, CheckCheck, LogOut, Menu, Search, Settings2, User } from "lucide-react";
 import { useAppContext } from "../../app/appContext";
+import { useAuth } from "../../auth/useAuth";
 import { formatCurrency } from "../../data/demoCases";
 import { EmptyState } from "../ui/EmptyState";
 import { Modal } from "../ui/Modal";
@@ -16,8 +17,10 @@ interface TopbarProps {
 
 export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const navigate = useNavigate();
+  const { user: authUser, signOut } = useAuth();
   const {
     cases,
+    dataMode,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
@@ -103,9 +106,9 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             <kbd>Ctrl K</kbd>
           </button>
 
-          <span className="rt-env-badge" title="Backend reasoning services are not connected yet">
+          <span className="rt-env-badge" title={dataMode === "api" ? "Connected to the RuleTrace API" : "Local demonstration workspace"}>
             <span className="rt-env-dot" aria-hidden="true" />
-            DEMO WORKSPACE
+            {dataMode === "api" ? "API WORKSPACE" : "DEMO WORKSPACE"}
           </span>
 
           <div className="rt-popover-anchor" ref={notifRef}>
@@ -189,8 +192,8 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
             {profileOpen && (
               <div className="rt-popover rt-profile-menu" role="menu">
                 <div className="rt-profile-summary">
-                  <strong>Workspace Admin</strong>
-                  <span>Administrator · Local Demo Mode</span>
+                  <strong>{authUser?.displayName || authUser?.email || "Workspace Admin"}</strong>
+                  <span>{dataMode === "api" ? "Authenticated account" : "Administrator · Local Demo Mode"}</span>
                 </div>
                 <button
                   type="button"
@@ -215,7 +218,22 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                 >
                   <Settings2 size={15} />
                   Settings
-                </button>
+                </button>                {dataMode === "api" && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="rt-menu-item"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      void signOut()
+                        .then(() => navigate("/login", { replace: true }))
+                        .catch(() => window.alert("Sign out nahi ho saka. Dobara try karo."));
+                    }}
+                  >
+                    <LogOut size={15} />
+                    Sign out
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -277,7 +295,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
                       {item.merchant}
                     </div>
                     <div style={{ fontSize: "var(--rt-text-meta)", color: "var(--rt-text-muted)" }}>
-                      {item.id} · {item.category} · {formatCurrency(item.amount, item.currency)}
+                      {item.id} Â· {item.category} Â· {formatCurrency(item.amount, item.currency)}
                     </div>
                   </div>
                   <StatusBadge status={item.status} />

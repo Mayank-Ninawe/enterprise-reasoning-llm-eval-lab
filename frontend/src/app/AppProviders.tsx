@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+﻿import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DEMO_CASES } from "../data/demoCases";
 import { DEMO_NOTIFICATIONS } from "../data/demoNotifications";
 import { DEMO_POLICIES } from "../data/demoPolicies";
@@ -17,6 +17,7 @@ import { getOverview } from "../services/api/overview";
 import { getErrorMessage } from "../services/api/errors";
 import type { ApiCase, ApiOverview, ApiPolicy } from "../services/api/types";
 import { AppContext, DEFAULT_SETTINGS, type AppContextValue } from "./appContext";
+import { useAuth } from "../auth/useAuth";
 
 async function loadApiWorkspace(signal?: AbortSignal) {
   const [casePage, policies, overview] = await Promise.all([
@@ -30,18 +31,18 @@ async function loadApiWorkspace(signal?: AbortSignal) {
 export function AppProviders({ children }: { children: ReactNode }) {
   const [userCases, setUserCases] = useLocalStorage<CaseRecord[]>(
     "ruletrace_demo_cases_v1",
-    []
+    [],
   );
   const [userPolicies, setUserPolicies] = useLocalStorage<PolicyRecord[]>(
     "ruletrace_demo_policies_v1",
-    []
+    [],
   );
   const [settings, setSettings] = useLocalStorage<WorkspaceSettings>(
     "ruletrace_settings_v1",
-    DEFAULT_SETTINGS
+    DEFAULT_SETTINGS,
   );
   const [notifications, setNotifications] = useState<NotificationRecord[]>(
-    DEMO_NOTIFICATIONS
+    () => (DATA_MODE === "demo" ? DEMO_NOTIFICATIONS : []),
   );
   const [globalSearch, setGlobalSearch] = useState("");
   const [apiCases, setApiCases] = useState<ApiCase[]>([]);
@@ -50,15 +51,19 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [apiLoading, setApiLoading] = useState(DATA_MODE === "api");
   const [apiError, setApiError] = useState<string | null>(null);
   const { toasts, notify, dismissToast } = useToast();
+  const { user: authUser, loading: authLoading } = useAuth();
 
   useEffect(() => {
-    if (DATA_MODE !== "api") return;
+    if (DATA_MODE !== "api" || authLoading || !authUser) return;
+
     const controller = new AbortController();
+
     loadApiWorkspace(controller.signal)
       .then((result) => {
         setApiCases(result.cases);
         setApiPolicies(result.policies);
         setApiOverview(result.overview);
+        setApiError(null);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setApiError(getErrorMessage(error));
@@ -66,13 +71,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
       .finally(() => {
         if (!controller.signal.aborted) setApiLoading(false);
       });
+
     return () => controller.abort();
-  }, []);
+  }, [authUser, authLoading]);
 
   const refreshApiData = async () => {
-    if (DATA_MODE !== "api") return;
+    if (DATA_MODE !== "api" || !authUser) return;
+
     setApiLoading(true);
     setApiError(null);
+
     try {
       const result = await loadApiWorkspace();
       setApiCases(result.cases);
@@ -85,11 +93,20 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }
   };
 
-  const cases = useMemo(() => [...userCases, ...DEMO_CASES], [userCases]);
-  const policies = useMemo(() => [...userPolicies, ...DEMO_POLICIES], [userPolicies]);
+  const cases = useMemo(
+    () => DATA_MODE === "demo" ? [...userCases, ...DEMO_CASES] : [],
+    [userCases],
+  );
+  const policies = useMemo(
+    () => DATA_MODE === "demo" ? [...userPolicies, ...DEMO_POLICIES] : [],
+    [userPolicies],
+  );
 
   const addDemoCase = (newCase: CaseRecord) => {
+    if (DATA_MODE !== "demo") return;
+
     setUserCases((prev) => [newCase, ...prev]);
+
     if (settings.notifyOnDemoCreation) {
       setNotifications((prev) => [
         {
@@ -106,7 +123,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
   };
 
   const addDemoPolicy = (newPolicy: PolicyRecord) => {
+    if (DATA_MODE !== "demo") return;
+
     setUserPolicies((prev) => [newPolicy, ...prev]);
+
     if (settings.notifyOnPolicyUpdates) {
       setNotifications((prev) => [
         {
@@ -124,7 +144,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   const markNotificationRead = (id: string) => {
     setNotifications((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, read: true } : item))
+      prev.map((item) => (item.id === id ? { ...item, read: true } : item)),
     );
   };
 
@@ -145,11 +165,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   const value: AppContextValue = {
     dataMode: DATA_MODE,
-    apiCases,
-    apiPolicies,
-    apiOverview,
-    apiLoading,
-    apiError,
+    apiCases: DATA_MODE === "api" && authUser ? apiCases : [],
+    apiPolicies: DATA_MODE === "api" && authUser ? apiPolicies : [],
+    apiOverview: DATA_MODE === "api" && authUser ? apiOverview : null,
+    apiLoading: DATA_MODE === "api" && (authLoading || (Boolean(authUser) && apiLoading)),
+    apiError: authUser ? apiError : null,
     refreshApiData,
     cases,
     addDemoCase,

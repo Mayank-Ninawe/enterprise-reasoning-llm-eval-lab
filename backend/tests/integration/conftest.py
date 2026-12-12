@@ -39,6 +39,8 @@ EXPECTED_TABLES = {
     "policy_versions",
     "policy_rules",
     "case_events",
+    "security_rate_limit_buckets",
+    "security_audit_events",
 }
 
 
@@ -109,6 +111,7 @@ def postgres_client(postgres_test_engine, tmp_path) -> Iterator[tuple[TestClient
         settings = Settings(
             app_env="development",
             demo_mode=True,
+            firebase_auth_enabled=False,
             database_url=SecretStr(os.environ["RULETRACE_TEST_DATABASE_URL"]),
             dev_workspace_id=str(workspace_id),
             dev_subject=subject_id,

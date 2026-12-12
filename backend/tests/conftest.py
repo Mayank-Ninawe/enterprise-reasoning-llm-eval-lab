@@ -58,6 +58,7 @@ def client(tmp_path, database) -> Iterator[TestClient]:
     settings = Settings(
         app_env="development",
         demo_mode=True,
+        firebase_auth_enabled=False,
         database_url=SecretStr("sqlite://"),
         dev_workspace_id=str(TEST_WORKSPACE_ID),
         dev_subject=TEST_SUBJECT,

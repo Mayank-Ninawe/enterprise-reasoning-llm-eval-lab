@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from .common import StrictModel
 
@@ -41,24 +41,97 @@ class RuleInput(StrictModel):
         return value
 
 
+class PolicyRuleAstValidationRequest(StrictModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+    rule_configuration: dict[str, Any]
+
+
+class PolicyRuleAstValidationFinding(StrictModel):
+    code: str
+    path: str
+    message: str
+    severity: Literal["error", "blocking"]
+
+
+class PolicyRuleAstValidationResponse(StrictModel):
+    state: Literal[
+        "valid_draft",
+        "blocked_missing_runtime_data",
+        "ready_for_publication",
+        "unsupported_legacy",
+        "invalid",
+    ]
+    findings: list[PolicyRuleAstValidationFinding]
+    publication_readiness: Literal["not_assessed"] = "not_assessed"
+    executable: Literal[False] = False
+    persisted: Literal[False] = False
+
+
+class CanonicalPolicyRuleWriteRequest(StrictModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+    rule_code: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=2000)
+    rule_configuration: dict[str, Any]
+    priority: int = Field(default=100, ge=0, le=10000)
+
+
+class CanonicalPolicyRuleResponse(StrictModel):
+    id: UUID
+    rule_code: str
+    title: str
+    description: str
+    rule_format: Literal["canonical_ast"] = "canonical_ast"
+    rule_kind: str | None
+    rule_configuration: dict[str, Any]
+    priority: int
+    state: Literal[
+        "valid_draft",
+        "blocked_missing_runtime_data",
+        "ready_for_publication",
+        "unsupported_legacy",
+        "invalid",
+    ]
+    findings: list[PolicyRuleAstValidationFinding]
+    publication_readiness: Literal["not_assessed"] = "not_assessed"
+    executable: Literal[False] = False
+    persisted: Literal[True] = True
+
+
 class PolicyCreate(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     category: str = Field(min_length=1, max_length=100)
     summary: str = Field(min_length=1, max_length=2000)
     effective_from: date
+    effective_until: date | None = None
     rules: list[RuleInput] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_effective_range(self) -> "PolicyCreate":
+        if self.effective_until is not None and self.effective_until < self.effective_from:
+            raise ValueError("effective_until cannot be before effective_from.")
+        return self
 
 
 class PolicyUpdate(StrictModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     category: str | None = Field(default=None, min_length=1, max_length=100)
-    status: Literal["draft", "published", "archived"] | None = None
+    status: Literal["draft", "review", "published", "superseded", "archived"] | None = None
 
 
 class PolicyVersionCreate(StrictModel):
     summary: str = Field(min_length=1, max_length=2000)
     effective_from: date
+    effective_until: date | None = None
     rules: list[RuleInput] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_effective_range(self) -> "PolicyVersionCreate":
+        if self.effective_until is not None and self.effective_until < self.effective_from:
+            raise ValueError("effective_until cannot be before effective_from.")
+        return self
 
 
 class RuleResponse(StrictModel):
@@ -80,6 +153,7 @@ class PolicyVersionResponse(StrictModel):
     status: str
     created_at: datetime
     rules: list[RuleResponse] = Field(default_factory=list)
+    ast_rules: list[CanonicalPolicyRuleResponse] = Field(default_factory=list)
 
 
 class PolicyResponse(StrictModel):
@@ -91,3 +165,47 @@ class PolicyResponse(StrictModel):
     created_at: datetime
     updated_at: datetime
     versions: list[PolicyVersionResponse] = Field(default_factory=list)
+
+
+class PolicyLifecycleTransitionRequest(StrictModel):
+    action: Literal[
+        "submit_review",
+        "return_to_draft",
+        "publish",
+        "supersede",
+        "withdraw",
+        "restore_schedule",
+        "archive",
+        "emergency_withdraw",
+    ]
+    effective_from: date | None = None
+    effective_until: date | None = None
+    predecessor_version_id: UUID | None = None
+    target_event_id: UUID | None = None
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class PolicyLifecycleEventResponse(StrictModel):
+    id: UUID
+    event_sequence: int
+    event_type: str
+    event_batch_id: UUID | None
+    effective_from: date | None
+    effective_until: date | None
+    target_version_id: UUID | None
+    target_event_id: UUID | None
+    reason: str | None
+    emergency: bool
+    previous_hash: str
+    event_hash: str
+    created_at: datetime
+
+
+class PolicyEffectiveIntervalResponse(StrictModel):
+    version_id: UUID
+    scope_key: str
+    effective_from: date
+    effective_until: date | None
+    source_event_ids: list[UUID]
+    last_event_sequence: int
+    history_hash: str

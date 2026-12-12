@@ -39,6 +39,8 @@ import type {
   ApiExtractionResponse,
   ApiProcessingStatusResponse,
 } from "../services/api/types";
+import { getReasoningRun, getReasoningTrace, requestReasoningRun } from "../services/api/reasoning";
+import type { ApiReasoningRun } from "../services/api/types";
 import "./pages.css";
 
 type CaseTab = "overview" | "documents" | "trace" | "decision";
@@ -448,7 +450,40 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
   const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [processingRefreshToken, setProcessingRefreshToken] = useState(0);
+  const [reasoningRun, setReasoningRun] = useState<ApiReasoningRun | null>(null);
+  const [reasoningError, setReasoningError] = useState<string | null>(null);
+  const [reasoningLoading, setReasoningLoading] = useState(false);
+  const [reasoningTrace, setReasoningTrace] = useState<Record<string, unknown> | null>(null);
   const processingDocuments = record?.documents;
+  const reasoningRunId = reasoningRun?.run_id;
+  const reasoningRunStatus = reasoningRun?.status;
+
+  useEffect(() => {
+    if (!reasoningRunId || !["queued", "running"].includes(reasoningRunStatus ?? "")) return;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const next = await getReasoningRun(caseId, reasoningRunId);
+        setReasoningRun(next);
+        if (next.status === "queued" || next.status === "running") {
+          timer = window.setTimeout(() => void poll(), 2500);
+        } else {
+          try {
+            const trace = await getReasoningTrace(caseId, next.run_id);
+            setReasoningTrace(trace);
+          } catch (cause) {
+            setReasoningError(getErrorMessage(cause));
+          }
+        }
+      } catch (cause) {
+        setReasoningError(getErrorMessage(cause));
+      }
+    };
+    timer = window.setTimeout(() => void poll(), 2500);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [caseId, reasoningRunId, reasoningRunStatus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -545,6 +580,32 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
     }
   };
 
+  const handleRunReasoning = async () => {
+    if (!record) return;
+    setReasoningLoading(true);
+    setReasoningError(null);
+    try {
+      const queued = await requestReasoningRun(
+        record.id,
+        record.version,
+        crypto.randomUUID(),
+      );
+      setReasoningRun({
+        run_id: queued.run_id,
+        status: "queued",
+        outcome: null,
+        reason_codes: [],
+        warnings: [],
+        verification_state: "unknown",
+        created_at: new Date().toISOString(),
+      });
+    } catch (cause) {
+      setReasoningError(getErrorMessage(cause));
+    } finally {
+      setReasoningLoading(false);
+    }
+  };
+
   if (loading) return <div role="status" className="rt-page-desc">Loading persisted case…</div>;
   if (error || !record) {
     return (
@@ -599,7 +660,7 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
       </section>
 
       <Card className="rt-summary-strip">
-        <div><div className="rt-kicker">CLAIM AMOUNT</div><div className="rt-tabular" style={{ marginTop: "4px", fontWeight: 700 }}>{formatCurrency(Number(record.claim.amount), record.claim.currency as "INR" | "USD" | "EUR")}</div></div>
+        <div><div className="rt-kicker">CLAIM AMOUNT</div><div className="rt-tabular" style={{ marginTop: "4px", fontWeight: 700 }}>{record.claim.currency} {record.claim.amount}</div></div>
         <div><div className="rt-kicker">CATEGORY</div><div style={{ marginTop: "4px", fontWeight: 600 }}>{record.claim.category}</div></div>
         <div><div className="rt-kicker">EXPENSE DATE</div><div style={{ marginTop: "4px", fontWeight: 600 }}>{record.claim.expense_date}</div></div>
         <div><div className="rt-kicker">REQUESTER</div><div style={{ marginTop: "4px", fontWeight: 600 }}>{record.claim.requester_name}</div></div>
@@ -672,11 +733,36 @@ function ApiCaseDetail({ caseId }: { caseId: string }) {
       <Card className="rt-stack-sm">
         <div className="rt-row-between">
           <h2 style={{ margin: 0, fontSize: "var(--rt-text-card)" }}>Reasoning and decision</h2>
-          <Badge tone="neutral">Not available</Badge>
+          <Badge tone={reasoningRun?.outcome === "eligible" ? "success" : reasoningRun?.outcome === "needs_review" ? "warning" : "neutral"}>
+            {reasoningRun?.outcome ?? (reasoningRun ? reasoningRun.status : "Not available")}
+          </Badge>
         </div>
         <p className="rt-page-desc" style={{ margin: 0 }}>
           {reasoningAvailabilityMessage}
         </p>
+        {reasoningRun?.reason_codes.length ? (
+          <div className="rt-stack-xs">
+            {reasoningRun.reason_codes.map((code) => (
+              <div key={code} className="rt-card"><span className="rt-mono">{code}</span></div>
+            ))}
+          </div>
+        ) : null}
+        {reasoningTrace && (
+          <pre className="rt-card" style={{ margin: 0, maxHeight: "320px", overflow: "auto", whiteSpace: "pre-wrap", fontSize: "12px" }}>
+            {JSON.stringify(reasoningTrace, null, 2)}
+          </pre>
+        )}
+        {reasoningError && <p role="alert" className="rt-field-error">{reasoningError}</p>}
+        {record.status === "submitted" && (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={reasoningLoading || reasoningRun?.status === "queued" || reasoningRun?.status === "running"}
+            onClick={() => void handleRunReasoning()}
+          >
+            {reasoningLoading ? "Requesting…" : "Run reasoning"}
+          </Button>
+        )}
       </Card>
     </motion.div>
   );

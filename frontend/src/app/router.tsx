@@ -1,4 +1,6 @@
 ﻿import { createBrowserRouter } from "react-router-dom";
+import { RequireAuth } from "../auth/RequireAuth";
+import { LoginPage } from "../pages/LoginPage";
 import { AppShell } from "../components/layout/AppShell";
 
 import {
@@ -15,8 +17,16 @@ import {
 
 export const router = createBrowserRouter([
   {
+    path: "/login",
+    element: <LoginPage />,
+  },
+  {
     path: "/",
-    element: <AppShell />,
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <OverviewRoute /> },
       { path: "analysis/new", element: <NewAnalysisRoute /> },

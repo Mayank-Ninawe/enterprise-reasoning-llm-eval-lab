@@ -22,6 +22,7 @@ def test_development_identity_is_disabled_when_demo_mode_is_false(database, tmp_
     settings = Settings(
         app_env="development",
         demo_mode=False,
+        firebase_auth_enabled=False,
         database_url=SecretStr("sqlite://"),
         upload_dir=tmp_path / "uploads",
         allowed_hosts=["testserver"],
@@ -38,6 +39,7 @@ def test_configured_workspace_must_have_active_membership(database, tmp_path):
     settings = Settings(
         app_env="development",
         demo_mode=True,
+        firebase_auth_enabled=False,
         database_url=SecretStr("sqlite://"),
         dev_workspace_id=str(uuid4()),
         dev_subject="missing-member",

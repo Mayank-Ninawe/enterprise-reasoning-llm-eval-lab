@@ -1,14 +1,17 @@
-import { MotionConfig } from "motion/react";
+﻿import { MotionConfig } from "motion/react";
 import { RouterProvider } from "react-router-dom";
+import { AuthProvider } from "../auth/AuthContext";
 import { AppProviders } from "./AppProviders";
 import { router } from "./router";
 
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <AppProviders>
-        <RouterProvider router={router} />
-      </AppProviders>
+      <AuthProvider>
+        <AppProviders>
+          <RouterProvider router={router} />
+        </AppProviders>
+      </AuthProvider>
     </MotionConfig>
   );
 }
